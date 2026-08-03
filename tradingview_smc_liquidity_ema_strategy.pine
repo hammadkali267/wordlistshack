@@ -1,4 +1,4 @@
-//@version=5
+//@version=6
 strategy("SMC Liquidity EMA Auto Target Strategy", overlay=true, initial_capital=10000, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.1, calc_on_order_fills=true, calc_on_every_tick=false)
 
 // This script is an educational TradingView Pine Script strategy. It combines

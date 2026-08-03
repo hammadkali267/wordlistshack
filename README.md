@@ -4,7 +4,7 @@ This repository now includes a TradingView Pine Script strategy for educational 
 
 ## TradingView SMC Liquidity EMA Strategy
 
-`tradingview_smc_liquidity_ema_strategy.pine` is a Pine Script v5 strategy that builds a prediction-style chart using:
+`tradingview_smc_liquidity_ema_strategy.pine` is a Pine Script v6 strategy that builds a prediction-style chart using:
 
 - EMA trend bias.
 - Smart Money Concept (SMC) break-of-structure signals.
