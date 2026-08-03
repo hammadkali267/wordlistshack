@@ -1,0 +1,107 @@
+//@version=5
+strategy("SMC Liquidity EMA Auto Target Strategy", overlay=true, initial_capital=10000, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.1, calc_on_order_fills=true, calc_on_every_tick=false)
+
+// This script is an educational TradingView Pine Script strategy. It combines
+// EMA trend bias, simple Smart Money Concept (SMC) market-structure breaks,
+// liquidity sweeps, and automatic ATR-based targets/stops. It is not financial
+// advice and cannot guarantee future price movement.
+
+// === Inputs ===
+fastEmaLength = input.int(21, "Fast EMA Length", minval=1)
+slowEmaLength = input.int(50, "Slow EMA Length", minval=1)
+swingLength = input.int(5, "SMC Swing / Liquidity Pivot Length", minval=2)
+atrLength = input.int(14, "ATR Length", minval=1)
+riskReward = input.float(2.0, "Target Risk/Reward", minval=0.25, step=0.25)
+atrStopMultiplier = input.float(1.5, "ATR Stop Multiplier", minval=0.25, step=0.25)
+useShorts = input.bool(true, "Enable Auto Sells / Short Trades")
+showDiagnostics = input.bool(true, "Show Diagnosis Table")
+
+// === Trend tools ===
+fastEma = ta.ema(close, fastEmaLength)
+slowEma = ta.ema(close, slowEmaLength)
+atr = ta.atr(atrLength)
+
+bullTrend = fastEma > slowEma and close > fastEma
+bearTrend = fastEma < slowEma and close < fastEma
+
+// === SMC structure and liquidity ===
+pivotHigh = ta.pivothigh(high, swingLength, swingLength)
+pivotLow = ta.pivotlow(low, swingLength, swingLength)
+lastSwingHigh = ta.valuewhen(not na(pivotHigh), pivotHigh, 0)
+lastSwingLow = ta.valuewhen(not na(pivotLow), pivotLow, 0)
+
+bullishBos = not na(lastSwingHigh) and ta.crossover(close, lastSwingHigh)
+bearishBos = not na(lastSwingLow) and ta.crossunder(close, lastSwingLow)
+
+buySideLiquiditySweep = not na(lastSwingHigh) and high > lastSwingHigh and close < lastSwingHigh
+sellSideLiquiditySweep = not na(lastSwingLow) and low < lastSwingLow and close > lastSwingLow
+
+// === Trade diagnosis ===
+longSetup = bullTrend and (bullishBos or sellSideLiquiditySweep)
+shortSetup = useShorts and bearTrend and (bearishBos or buySideLiquiditySweep)
+
+longStop = close - atr * atrStopMultiplier
+longTarget = close + (close - longStop) * riskReward
+shortStop = close + atr * atrStopMultiplier
+shortTarget = close - (shortStop - close) * riskReward
+
+// === Automatic orders ===
+if longSetup and strategy.position_size <= 0
+    strategy.entry("BUY-SMC", strategy.long)
+    strategy.exit("BUY target/stop", "BUY-SMC", stop=longStop, limit=longTarget)
+
+if shortSetup and strategy.position_size >= 0
+    strategy.entry("SELL-SMC", strategy.short)
+    strategy.exit("SELL target/stop", "SELL-SMC", stop=shortStop, limit=shortTarget)
+
+// Keep exits refreshed while a position is open so targets diagnose from latest volatility.
+if strategy.position_size > 0
+    activeLongStop = strategy.position_avg_price - atr * atrStopMultiplier
+    activeLongTarget = strategy.position_avg_price + (strategy.position_avg_price - activeLongStop) * riskReward
+    strategy.exit("BUY target/stop", "BUY-SMC", stop=activeLongStop, limit=activeLongTarget)
+
+if strategy.position_size < 0
+    activeShortStop = strategy.position_avg_price + atr * atrStopMultiplier
+    activeShortTarget = strategy.position_avg_price - (activeShortStop - strategy.position_avg_price) * riskReward
+    strategy.exit("SELL target/stop", "SELL-SMC", stop=activeShortStop, limit=activeShortTarget)
+
+// === Visual prediction chart elements ===
+plot(fastEma, "Fast EMA", color=color.new(color.teal, 0), linewidth=2)
+plot(slowEma, "Slow EMA", color=color.new(color.orange, 0), linewidth=2)
+plot(lastSwingHigh, "Liquidity / SMC Swing High", color=color.new(color.red, 35), style=plot.style_linebr)
+plot(lastSwingLow, "Liquidity / SMC Swing Low", color=color.new(color.green, 35), style=plot.style_linebr)
+
+plotshape(bullishBos, "Bullish BOS", shape.labelup, location.belowbar, color=color.new(color.green, 0), text="BOS↑", textcolor=color.white)
+plotshape(bearishBos, "Bearish BOS", shape.labeldown, location.abovebar, color=color.new(color.red, 0), text="BOS↓", textcolor=color.white)
+plotshape(sellSideLiquiditySweep, "Sell-side Liquidity Sweep", shape.triangleup, location.belowbar, color=color.new(color.lime, 0), text="LQ")
+plotshape(buySideLiquiditySweep, "Buy-side Liquidity Sweep", shape.triangledown, location.abovebar, color=color.new(color.fuchsia, 0), text="LQ")
+
+plot(longSetup ? longTarget : na, "Next Long Target", color=color.new(color.green, 0), style=plot.style_circles, linewidth=3)
+plot(longSetup ? longStop : na, "Next Long Stop", color=color.new(color.red, 0), style=plot.style_circles, linewidth=3)
+plot(shortSetup ? shortTarget : na, "Next Short Target", color=color.new(color.green, 0), style=plot.style_circles, linewidth=3)
+plot(shortSetup ? shortStop : na, "Next Short Stop", color=color.new(color.red, 0), style=plot.style_circles, linewidth=3)
+
+barcolor(longSetup ? color.new(color.green, 70) : shortSetup ? color.new(color.red, 70) : na)
+
+// === Diagnosis panel ===
+var table diagnosisTable = table.new(position.top_right, 2, 6, border_width=1)
+trendText = bullTrend ? "Bullish" : bearTrend ? "Bearish" : "Neutral"
+smcText = bullishBos ? "Bullish BOS" : bearishBos ? "Bearish BOS" : "Waiting"
+liquidityText = sellSideLiquiditySweep ? "Sell-side sweep" : buySideLiquiditySweep ? "Buy-side sweep" : "No fresh sweep"
+signalText = longSetup ? "BUY: target set" : shortSetup ? "SELL: target set" : "No trade"
+targetText = longSetup ? str.tostring(longTarget, format.mintick) : shortSetup ? str.tostring(shortTarget, format.mintick) : "n/a"
+stopText = longSetup ? str.tostring(longStop, format.mintick) : shortSetup ? str.tostring(shortStop, format.mintick) : "n/a"
+
+if showDiagnostics and barstate.islast
+    table.cell(diagnosisTable, 0, 0, "Diagnosis", bgcolor=color.new(color.gray, 20), text_color=color.white)
+    table.cell(diagnosisTable, 1, 0, signalText, bgcolor=longSetup ? color.green : shortSetup ? color.red : color.gray, text_color=color.white)
+    table.cell(diagnosisTable, 0, 1, "EMA Trend")
+    table.cell(diagnosisTable, 1, 1, trendText)
+    table.cell(diagnosisTable, 0, 2, "SMC")
+    table.cell(diagnosisTable, 1, 2, smcText)
+    table.cell(diagnosisTable, 0, 3, "Liquidity")
+    table.cell(diagnosisTable, 1, 3, liquidityText)
+    table.cell(diagnosisTable, 0, 4, "Auto Target")
+    table.cell(diagnosisTable, 1, 4, targetText)
+    table.cell(diagnosisTable, 0, 5, "Auto Stop")
+    table.cell(diagnosisTable, 1, 5, stopText)
