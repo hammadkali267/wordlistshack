@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Smart Prediction Chart</title>
+  <style>
+    :root{color-scheme:dark;--bg:#09111f;--panel:#101b2f;--muted:#8da2c0;--text:#eef5ff;--buy:#28d17c;--sell:#ff5c7a;--warn:#ffd166;--line:#5aa9ff;--ema:#ffb703;--liq:#b388ff}*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Segoe UI,sans-serif;background:radial-gradient(circle at top,#172a46,var(--bg));color:var(--text)}main{max-width:1180px;margin:auto;padding:28px}header{display:flex;gap:16px;justify-content:space-between;align-items:end;flex-wrap:wrap;margin-bottom:18px}h1{margin:0;font-size:clamp(1.8rem,4vw,3.5rem)}p{color:var(--muted);line-height:1.55}.grid{display:grid;grid-template-columns:2fr 1fr;gap:18px}.card{background:rgba(16,27,47,.88);border:1px solid rgba(141,162,192,.18);border-radius:22px;padding:18px;box-shadow:0 18px 60px rgba(0,0,0,.24)}canvas{width:100%;height:440px;border-radius:16px;background:linear-gradient(180deg,#0c1728,#0a1322)}label{display:block;margin:12px 0 6px;color:var(--muted);font-weight:700}input,select,button{width:100%;border:0;border-radius:12px;padding:12px 14px;background:#0b1424;color:var(--text);outline:1px solid rgba(141,162,192,.2)}button{cursor:pointer;font-weight:800;background:linear-gradient(135deg,#2dd4bf,#3b82f6);margin-top:14px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}.metric{background:#0b1424;border-radius:16px;padding:14px}.metric b{display:block;font-size:1.35rem}.signal{font-size:2rem;font-weight:900}.buy{color:var(--buy)}.sell{color:var(--sell)}.hold{color:var(--warn)}ul{padding-left:20px}.pill{display:inline-flex;gap:6px;align-items:center;background:#0b1424;border-radius:99px;padding:8px 12px;color:var(--muted);font-weight:700}.notice{border-left:4px solid var(--warn);padding-left:12px}@media(max-width:900px){.grid,.metrics{grid-template-columns:1fr}canvas{height:340px}}</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><span class="pill">SMC • Liquidity • EMA • Auto Targets</span><h1>Prediction Chart & Trade Diagnoser</h1><p>Simulates a rules-based stock setup: trend ascent, SMC structure, liquidity sweeps, EMA confirmation, automatic targets, and paper auto-sell levels.</p></div>
+  </header>
+  <section class="grid">
+    <div class="card"><canvas id="chart" width="900" height="440" aria-label="prediction chart"></canvas><div class="metrics">
+      <div class="metric"><span>Signal</span><b id="signal" class="signal hold">HOLD</b></div>
+      <div class="metric"><span>Entry</span><b id="entry">-</b></div>
+      <div class="metric"><span>Target</span><b id="target">-</b></div>
+      <div class="metric"><span>Auto sell</span><b id="autoSell">-</b></div>
+    </div></div>
+    <aside class="card">
+      <h2>Configure diagnosis</h2>
+      <label for="symbol">Symbol</label><input id="symbol" value="TRIVE" />
+      <label for="price">Current price</label><input id="price" type="number" step="0.01" value="148.50" />
+      <label for="risk">Risk profile</label><select id="risk"><option value="1.5">Balanced</option><option value="1.1">Conservative</option><option value="2.2">Aggressive</option></select>
+      <label for="mode">Market bias</label><select id="mode"><option value="trend">Trend ascent</option><option value="range">Liquidity range</option><option value="bear">Distribution</option></select>
+      <button id="run">Diagnose & set target</button>
+      <h3>Diagnosis checklist</h3><ul id="diagnosis"></ul>
+      <p class="notice"><strong>Safety note:</strong> this dashboard only creates simulated auto-sell targets and stop levels. Connect broker order routing only after compliance review, authentication, and human confirmation.</p>
+    </aside>
+  </section>
+</main>
+<script>
+const canvas=document.getElementById('chart'),ctx=canvas.getContext('2d');
+const ema=(data,n)=>data.map((_,i)=>{const k=2/(n+1);return data.slice(0,i+1).reduce((p,v,j)=>j? v*k+p*(1-k):v,0)});
+const money=n=>Number(n).toLocaleString(undefined,{style:'currency',currency:'USD'});
+function series(base,mode){let p=base*.88,out=[];for(let i=0;i<72;i++){let drift=mode==='bear'?-0.16:mode==='range'?Math.sin(i/5)*.18:.22;let noise=Math.sin(i*1.7)*.8+Math.cos(i*.37)*.55;p=Math.max(1,p+drift+noise);out.push(+p.toFixed(2));}out[out.length-1]=base;return out;}
+function diagnose(){const price=+document.getElementById('price').value||1,risk=+document.getElementById('risk').value,mode=document.getElementById('mode').value,data=series(price,mode),e9=ema(data,9),e21=ema(data,21);const last=data.at(-1),recentHigh=Math.max(...data.slice(-28)),recentLow=Math.min(...data.slice(-28));const trend=e9.at(-1)>e21.at(-1),sweep=last>recentHigh*.985||last<recentLow*1.015,range=recentHigh-recentLow;const target=trend?last+range*.55*risk:last+range*.25;const stop=trend?last-range*.32:last-range*.18;const autoSell=trend?target:Math.max(last, e21.at(-1));const signal=trend&&sweep?'BUY':(!trend&&last<e21.at(-1)?'SELL':'HOLD');draw(data,e9,e21,target,stop,recentHigh,recentLow);document.getElementById('signal').textContent=signal;document.getElementById('signal').className='signal '+signal.toLowerCase();document.getElementById('entry').textContent=money(last);document.getElementById('target').textContent=money(target);document.getElementById('autoSell').textContent=money(autoSell);document.getElementById('diagnosis').innerHTML=[`EMA: 9 EMA is ${trend?'above':'below'} 21 EMA.`,`SMC: ${trend?'bullish break of structure':'weak or bearish structure'} detected.`,`Liquidity: ${sweep?'price is near a liquidity pool/sweep zone':'no fresh sweep; wait for confirmation'}.`,`Risk: stop ${money(stop)}, target ${money(target)}, paper auto-sell ${money(autoSell)}.`].map(x=>`<li>${x}</li>`).join('');}
+function draw(data,e9,e21,target,stop,hi,lo){ctx.clearRect(0,0,900,440);const vals=[...data,...e9,...e21,target,stop,hi,lo],min=Math.min(...vals)*.995,max=Math.max(...vals)*1.005;const x=i=>40+i*(820/(data.length-1)),y=v=>400-(v-min)*350/(max-min);ctx.strokeStyle='rgba(141,162,192,.18)';for(let i=0;i<6;i++){ctx.beginPath();ctx.moveTo(35,40+i*70);ctx.lineTo(870,40+i*70);ctx.stroke();}line(data,'#5aa9ff',3);line(e9,'#ffb703',2);line(e21,'#28d17c',2);h(target,'#28d17c','TARGET');h(stop,'#ff5c7a','STOP / AUTO SELL');h(hi,'#b388ff','LIQ HIGH');h(lo,'#b388ff','LIQ LOW');function line(a,c,w){ctx.beginPath();a.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke()}function h(v,c,t){ctx.setLineDash([8,8]);ctx.beginPath();ctx.moveTo(40,y(v));ctx.lineTo(860,y(v));ctx.strokeStyle=c;ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=c;ctx.fillText(`${t} ${money(v)}`,650,y(v)-6)}}
+document.getElementById('run').addEventListener('click',diagnose);diagnose();
+</script>
+</body>
+</html>
